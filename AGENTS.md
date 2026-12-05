@@ -1,5 +1,6 @@
 # Repository instructions
 
+- Read [SPEC.md](SPEC.md) before implementing or reviewing changes to bot behavior. Follow the requirements and acceptance checks for the requested stage.
 - Write repository content in English, including code comments, documentation, tests, and commit messages.
 - Review the diff and run relevant checks when completing repository changes. Stage only the current task's changes and create a local commit using an English Conventional Commits message. Never push.
 - Use this file for baseline rules and links to repository-wide agent guidance. Keep that guidance under `.agents/docs/` and read the relevant linked guides before changing their areas.
