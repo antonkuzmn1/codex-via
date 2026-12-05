@@ -1,0 +1,5 @@
+{
+  "allowed_user_ids": [123456789],
+  "inline_deadline": "5s",
+  "stub_delay": "0s"
+}
