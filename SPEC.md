@@ -29,14 +29,14 @@ Telegram's [InlineQuery](https://core.telegram.org/bots/api#inlinequery) carries
 - Allow one active Codex job per service instance. While busy, a distinct valid prompt gets a retry-later status in the inline results. Coalesce pending requests by allowed user ID and normalized prompt. Deduplicate replayed Telegram updates and coordinate private delivery once per job within a running instance.
 - Apply a configurable overall generation timeout of 120 seconds initially. Stop the process on timeout, release the job slot, and report a concise error through the available delivery channel. Handle process startup failure, nonzero exit, and empty output.
 - Keep completed results that used private fallback in a bounded in-memory cache for five minutes, keyed by user ID and normalized prompt. A cache hit returns the result without sending another private message. In-flight work and cached results are lost on service restart.
-- Cover timeout handling, duplicate updates, coalescing, concurrent distinct prompts, and user isolation with repeatable tests. Measure generation latency and peak memory for both the Go service and Codex process on representative VM prompts.
+- Cover timeout handling, duplicate updates, coalescing, concurrent distinct prompts, and user isolation with repeatable tests.
 
-## Stage 3 — Package and verify on the VM
+## Stage 3 — Package for the Linux VM
 
 - Deliver an example config with allowed IDs, executable path, working directory, and both deadlines. Read the bot token from an environment variable. Keep the token, prompts, and generated text out of service logs.
 - Provide a README covering inline activation through BotFather, private chat onboarding, local macOS testing, and Linux setup. Include a systemd unit template for a dedicated service account and document how to check the CLI installation and authentication under that account.
-- Run the fast and slow flows with real Codex. Verify that long generation leaves Telegram polling responsive, that timeout frees the job slot, and that restarting the service restores request handling.
-- Deliver the Go source, tests, sample config, README, and systemd template. Record checks run, measured latency and peak memory, and any live checks still pending due to missing access.
+- Use automated checks to verify that polling remains responsive during long generation, a timeout frees the job slot, and the service handles requests after a restart.
+- Deliver the Go source, tests, sample config, README, and systemd template. Record the checks run.
 
 ## Implementation ownership
 

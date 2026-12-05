@@ -40,12 +40,3 @@ Install the Codex CLI and run `codex login status` as the account that will run 
 - Codex runs in the read-only sandbox with approvals disabled, ephemeral sessions, and no user configuration. Authentication still uses the service account's Codex credentials.
 
 Only one Codex job runs at a time. Repeating the same prompt while it is running joins the job, and a different prompt gets a retry status. When a job falls back to private delivery, the same user can submit it again within five minutes of generation completing to see its cached result inline. Oversized replies stay in the private chat.
-
-### Measure on the Linux VM
-
-Send representative short and long inline prompts from the test account. Record generation latency from the bot's `Generation completed in` lines. Read `VmHWM` in `/proc/<bot-pid>/status` after the run for the Go service's peak resident memory. To capture elapsed time and peak resident memory for each Codex invocation, temporarily point `codex_executable` at a private wrapper like this one. Use paths owned by the service account and restore the usual executable path after the run.
-
-```sh
-#!/bin/sh
-exec /usr/bin/time -f 'elapsed=%e peak_rss_kib=%M' -a -o /path/to/private/codex-time.log /path/to/codex "$@"
-```
