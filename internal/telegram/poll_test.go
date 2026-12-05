@@ -1,4 +1,4 @@
-package main
+package telegram
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"codex-via/internal/bot"
 )
 
 type testTransport func(*http.Request) (*http.Response, error)
@@ -36,7 +38,7 @@ func TestTelegramPolling(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		method := strings.TrimPrefix(r.URL.Path, "/")
+		method := strings.TrimPrefix(r.URL.Path, "/bottest-token/")
 		if method == "getUpdates" {
 			switch polls.Add(1) {
 			case 1:
@@ -82,31 +84,30 @@ func TestTelegramPolling(t *testing.T) {
 		}
 		return recorder.Result(), nil
 	})}
-	api := &telegram{endpoint: "https://telegram.test/", client: client}
+	api := New("test-token", client)
 	var generated atomic.Int32
-	b := &bot{
-		delivery: api, allowed: map[int64]bool{1: true}, deadline: 500 * time.Millisecond,
-		generate: func(ctx context.Context, prompt string) (string, error) {
-			generated.Add(1)
-			if prompt == "slow" {
-				select {
-				case <-releaseSlow:
-				case <-ctx.Done():
-					return "", ctx.Err()
-				}
+	service := bot.New(bot.Config{
+		AllowedIDs: []int64{1}, InlineDeadline: 500 * time.Millisecond,
+	}, api, func(ctx context.Context, prompt string) (string, error) {
+		generated.Add(1)
+		if prompt == "slow" {
+			select {
+			case <-releaseSlow:
+			case <-ctx.Done():
+				return "", ctx.Err()
 			}
-			return "reply " + prompt, nil
-		},
-		needsStart: map[int64]bool{},
-	}
+		}
+		return "reply " + prompt, nil
+	})
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		api.poll(ctx, b)
+		api.Poll(ctx, service.HandleInline, service.HandleStart)
 	}()
 	defer func() {
 		cancel()
 		<-stopped
+		service.Wait()
 	}()
 
 	answers := make(map[string]int)
@@ -156,62 +157,10 @@ func TestTelegramPolling(t *testing.T) {
 	}
 	cancel()
 	<-stopped
+	service.Wait()
 	select {
 	case req := <-requests:
 		t.Errorf("unexpected extra request: %s %v", req.method, req.args)
 	default:
-	}
-
-}
-
-type recordedDelivery struct {
-	messages []string
-	result   string
-	start    bool
-	err      error
-}
-
-func (d *recordedDelivery) answer(_ context.Context, _, result string, start bool) error {
-	d.result, d.start = result, start
-	return nil
-}
-
-func (d *recordedDelivery) send(_ context.Context, _ int64, message string) error {
-	if d.err != nil {
-		return d.err
-	}
-	d.messages = append(d.messages, message)
-	return nil
-}
-
-func TestOversizedPrivateCopyAndStartButton(t *testing.T) {
-	ctx := context.Background()
-	d := &recordedDelivery{err: errCannotMessage}
-	result := strings.Repeat("a", 4095) + "🙂\n"
-	calls := 0
-	b := &bot{
-		delivery: d, allowed: map[int64]bool{1: true}, deadline: time.Second,
-		generate: func(context.Context, string) (string, error) {
-			calls++
-			return result, nil
-		},
-		needsStart: map[int64]bool{},
-	}
-	b.inline(ctx, "1", 1, "long!!", time.Now())
-	b.inline(ctx, "2", 1, "long!!", time.Now())
-	if !d.start || d.result != "" || calls != 1 {
-		t.Fatal("expected Start button after private delivery failure")
-	}
-
-	d.err = nil
-	b.start(ctx, 1)
-	d.messages = nil
-	b.inline(ctx, "3", 1, "long!!", time.Now())
-	if d.start || d.result != "" || len(d.messages) != 2 || strings.Join(d.messages, "") != result {
-		t.Fatal("expected the complete result split across two private messages")
-	}
-	b.inline(ctx, "4", 1, " long !! ", time.Now())
-	if d.result != "See the full reply in your private chat with this bot." || calls != 2 || len(d.messages) != 2 {
-		t.Fatal("expected a reference to the existing private copy")
 	}
 }

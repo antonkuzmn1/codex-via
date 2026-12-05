@@ -1,4 +1,4 @@
-package main
+package bot
 
 import (
 	"context"
@@ -30,40 +30,56 @@ type cachedResult struct {
 	expires time.Time
 }
 
-// findJob returns a cached reply, joins a live job, or reserves the generation slot.
-func (b *bot) findJob(ctx context.Context, key resultKey, prompt string) (*job, string) {
+type lookupStatus uint8
+
+const (
+	runningJob lookupStatus = iota
+	cachedReply
+	busy
+	needsOnboarding
+	invalidPrompt
+)
+
+type jobLookup struct {
+	status lookupStatus
+	job    *job
+	reply  string
+}
+
+// findJob checks onboarding, then looks up a reply or reserves a generation slot.
+func (b *Service) findJob(ctx context.Context, key resultKey, prompt string) jobLookup {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if b.needsStart[key.userID] {
-		return nil, ""
+		return jobLookup{status: needsOnboarding}
+	}
+	if prompt == "" {
+		return jobLookup{status: invalidPrompt}
 	}
 	if cached, ok := b.results[key]; ok {
 		if time.Now().Before(cached.expires) {
-			return nil, cached.text
+			return jobLookup{status: cachedReply, reply: cached.text}
 		}
 		delete(b.results, key)
 	}
 	if existing := b.jobs[key]; existing != nil {
 		existing.clients++
-		return existing, ""
+		return jobLookup{status: runningJob, job: existing}
 	}
 	if b.singleJob && b.generating {
-		return nil, retryLater
+		return jobLookup{status: busy}
 	}
 
 	current := &job{done: make(chan struct{}), clients: 1}
-	if b.jobs == nil {
-		b.jobs = make(map[resultKey]*job)
-	}
 	b.jobs[key] = current
 	b.generating = true
 	b.workers.Add(1)
 	go b.runJob(ctx, current, prompt)
-	return current, ""
+	return jobLookup{status: runningJob, job: current}
 }
 
-func (b *bot) runJob(ctx context.Context, current *job, prompt string) {
+func (b *Service) runJob(ctx context.Context, current *job, prompt string) {
 	defer b.workers.Done()
 	if b.generationTimeout > 0 {
 		var cancel context.CancelFunc
@@ -78,7 +94,7 @@ func (b *bot) runJob(ctx context.Context, current *job, prompt string) {
 		err = errGenerationTimeout
 	}
 	if err == nil && strings.TrimSpace(result) == "" {
-		err = errGenerationEmpty
+		err = ErrGenerationEmpty
 	}
 	if err == nil {
 		log.Printf("Generation completed in %s", time.Since(started).Round(time.Millisecond))
@@ -97,7 +113,7 @@ func (b *bot) runJob(ctx context.Context, current *job, prompt string) {
 	close(current.done)
 }
 
-func (b *bot) leaveJob(key resultKey, current *job) {
+func (b *Service) leaveJob(key resultKey, current *job) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	current.clients--
@@ -106,32 +122,12 @@ func (b *bot) leaveJob(key resultKey, current *job) {
 	}
 }
 
-func (b *bot) deliverFallback(ctx context.Context, key resultKey, current *job, oversized bool) {
-	current.fallback.Do(func() {
-		delivered := b.sendPrivate(ctx, key.userID, current.result)
-		if delivered {
-			log.Print("Reply sent to the user's private chat")
-		}
-		if current.failed || oversized && !delivered || ctx.Err() != nil {
-			return
-		}
-		text := current.result
-		if oversized {
-			text = privateCopy
-		}
-		b.cacheResult(key, text, current.finishedAt.Add(resultTTL))
-	})
-}
-
-func (b *bot) cacheResult(key resultKey, text string, expires time.Time) {
+func (b *Service) cacheResult(key resultKey, text string, expires time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := time.Now()
 	if !now.Before(expires) {
 		return
-	}
-	if b.results == nil {
-		b.results = make(map[resultKey]cachedResult)
 	}
 	oldestKey, oldestTime := key, now.Add(resultTTL)
 	for existing, entry := range b.results {

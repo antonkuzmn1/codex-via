@@ -1,4 +1,4 @@
-package main
+package codex
 
 import (
 	"context"
@@ -9,48 +9,16 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"codex-via/internal/bot"
 )
 
-type generator func(context.Context, string) (string, error)
-
-var (
-	errGenerationTimeout = errors.New("generation timed out")
-	errGenerationStart   = errors.New("could not start Codex")
-	errGenerationExit    = errors.New("Codex exited unsuccessfully")
-	errGenerationEmpty   = errors.New("Codex returned no reply")
-)
-
-func generationErrorText(err error) string {
-	switch {
-	case errors.Is(err, errGenerationTimeout):
-		return "Generation timed out. Try again."
-	case errors.Is(err, errGenerationStart):
-		return "Could not start Codex. Try again."
-	case errors.Is(err, errGenerationEmpty):
-		return "Codex returned no reply. Try again."
-	default:
-		return "Generation failed. Try again."
-	}
-}
-
-func stubGenerator(delay time.Duration) generator {
-	return func(ctx context.Context, prompt string) (string, error) {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			return "Stub reply: " + prompt, nil
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
-}
-
-func codexGenerator(executable, workDir string) generator {
+// New returns a generator backed by a Codex subprocess.
+func New(executable, workDir string) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, prompt string) (string, error) {
 		outputDir, err := os.MkdirTemp("", "codex-via-")
 		if err != nil {
-			return "", errGenerationStart
+			return "", bot.ErrGenerationStart
 		}
 		defer os.RemoveAll(outputDir)
 
@@ -88,21 +56,21 @@ func codexGenerator(executable, workDir string) generator {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
-			return "", errGenerationStart
+			return "", bot.ErrGenerationStart
 		}
 		err = cmd.Wait()
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		if err != nil {
-			return "", errGenerationExit
+			return "", bot.ErrGenerationExit
 		}
 		output, err := os.ReadFile(outputPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", errGenerationExit
+			return "", bot.ErrGenerationExit
 		}
 		if len(strings.TrimSpace(string(output))) == 0 {
-			return "", errGenerationEmpty
+			return "", bot.ErrGenerationEmpty
 		}
 		return string(output), nil
 	}

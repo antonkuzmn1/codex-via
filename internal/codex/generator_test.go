@@ -1,4 +1,4 @@
-package main
+package codex
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"codex-via/internal/bot"
 )
 
 func fakeCodex(t *testing.T, script string) string {
@@ -38,7 +40,7 @@ test "$(cat)" = "private prompt"
 printf 'unrelated progress\n'
 printf 'final reply\n' > "${10}"
 `)
-	result, err := codexGenerator(path, workDir)(context.Background(), "private prompt")
+	result, err := New(path, workDir)(context.Background(), "private prompt")
 	if err != nil || result != "final reply\n" {
 		t.Fatalf("got reply %q and error %v", result, err)
 	}
@@ -50,10 +52,10 @@ func TestCodexFailures(t *testing.T) {
 		script string
 		want   error
 	}{
-		{"missing executable", "", errGenerationStart},
-		{"nonzero exit", "printf 'private prompt' >&2; exit 1", errGenerationExit},
-		{"missing output", "exit 0", errGenerationEmpty},
-		{"blank output", `printf '  \n' > "${10}"`, errGenerationEmpty},
+		{"missing executable", "", bot.ErrGenerationStart},
+		{"nonzero exit", "printf 'private prompt' >&2; exit 1", bot.ErrGenerationExit},
+		{"missing output", "exit 0", bot.ErrGenerationEmpty},
+		{"blank output", `printf '  \n' > "${10}"`, bot.ErrGenerationEmpty},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			workDir := t.TempDir()
@@ -61,7 +63,7 @@ func TestCodexFailures(t *testing.T) {
 			if test.script != "" {
 				path = fakeCodex(t, test.script)
 			}
-			result, err := codexGenerator(path, workDir)(context.Background(), "private prompt")
+			result, err := New(path, workDir)(context.Background(), "private prompt")
 			if !errors.Is(err, test.want) || result != "" {
 				t.Fatalf("got reply %q and error %v, want %v", result, err, test.want)
 			}
@@ -77,7 +79,7 @@ func TestCodexProcessStopsWhenCanceled(t *testing.T) {
 
 	exited := make(chan error, 1)
 	go func() {
-		_, err := codexGenerator(path, workDir)(ctx, "prompt")
+		_, err := New(path, workDir)(ctx, "prompt")
 		exited <- err
 	}()
 
