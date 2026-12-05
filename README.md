@@ -22,6 +22,8 @@ make run
 
 Make passes the saved token to the bot as `TELEGRAM_BOT_TOKEN`. An exported `TELEGRAM_BOT_TOKEN` takes precedence.
 
+The bot writes startup, polling, and delivery logs to the terminal. The confirmation that long polling is active appears after the first successful Telegram response, which can take up to 30 seconds if there are no updates.
+
 Open the bot's private chat and press **Start**. In a private chat with another person and in a group, type `@your_bot Draft a reply!!` and select **Use this reply**. Check that the posted text reads `Stub reply: Draft a reply` and Telegram displays `via @your_bot`.
 
 Press Ctrl+C, set `stub_delay` to `8s` in `config.json`, and run `make run` again. Repeat the test in both chats. With the default five-second inline deadline, each request should produce an empty inline result list and one reply in your private chat with the bot. Repeat with an unlisted test account and verify that it cannot use the inline results or receive private replies. The automated test checks that unlisted senders cause zero generation calls.

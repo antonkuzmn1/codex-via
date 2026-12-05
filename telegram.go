@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -41,6 +42,7 @@ func (t *telegram) poll(ctx context.Context, b *bot) {
 	var pending sync.WaitGroup
 	defer pending.Wait()
 	var offset int64
+	connected := false
 	for ctx.Err() == nil {
 		var updates []update
 		err := t.call(ctx, "getUpdates", map[string]any{
@@ -51,13 +53,18 @@ func (t *telegram) poll(ctx context.Context, b *bot) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Print("Telegram polling failed")
+			connected = false
+			log.Printf("Telegram polling failed: %v", err)
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(time.Second):
 				continue
 			}
+		}
+		if !connected {
+			log.Print("Telegram long polling is active")
+			connected = true
 		}
 		for _, u := range updates {
 			if u.ID < offset {
@@ -150,7 +157,7 @@ func (t *telegram) call(ctx context.Context, method string, args map[string]any,
 			strings.Contains(description, "chat not found") || strings.Contains(description, "can't initiate conversation")):
 			return errCannotMessage
 		default:
-			return errors.New("Telegram rejected request")
+			return fmt.Errorf("Telegram rejected request (HTTP %d)", resp.StatusCode)
 		}
 	}
 	if result != nil && json.Unmarshal(reply.Result, result) != nil {

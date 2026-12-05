@@ -42,7 +42,9 @@ func (b *bot) start(ctx context.Context, userID int64) {
 	if !b.allowed[userID] {
 		return
 	}
-	b.sendPrivate(ctx, userID, "Ready. End your inline prompt with !! to generate a reply.")
+	if b.sendPrivate(ctx, userID, "Ready. End your inline prompt with !! to generate a reply.") {
+		log.Print("Private chat onboarding acknowledged")
+	}
 }
 
 func (b *bot) inline(ctx context.Context, id string, userID int64, query string, received time.Time) {
@@ -72,6 +74,7 @@ func (b *bot) inline(ctx context.Context, id string, userID int64, query string,
 	timer := time.NewTimer(time.Until(expires))
 	defer timer.Stop()
 	done := make(chan string, 1)
+	log.Print("Stub generation started")
 	go func() { done <- b.generate(ctx, prompt) }()
 
 	var result string
@@ -92,7 +95,11 @@ func (b *bot) inline(ctx context.Context, id string, userID int64, query string,
 		case len(splitMessage(result)) > 1:
 			b.answer(ctx, id, "", false)
 		default:
-			if !errors.Is(b.answer(ctx, id, result, false), errInlineExpired) {
+			err := b.answer(ctx, id, result, false)
+			if err == nil {
+				log.Print("Inline reply accepted by Telegram")
+			}
+			if !errors.Is(err, errInlineExpired) {
 				return
 			}
 		}
@@ -101,6 +108,7 @@ func (b *bot) inline(ctx context.Context, id string, userID int64, query string,
 	if result == "" || !b.sendPrivate(ctx, userID, result) {
 		return
 	}
+	log.Print("Reply sent to the user's private chat")
 	if len(splitMessage(result)) > 1 {
 		b.mu.Lock()
 		now := time.Now()

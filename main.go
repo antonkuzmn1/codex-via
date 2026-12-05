@@ -59,7 +59,10 @@ func main() {
 		service.allowed[id] = true
 	}
 
+	log.Printf("Starting Telegram bot (stub delay %s, inline deadline %s, %d allowed users)", delay, deadline, len(service.allowed))
+	log.Print("Waiting for Telegram long polling")
 	api.poll(ctx, service)
+	log.Print("Telegram bot stopped")
 }
 
 func loadConfig(path string) (config, time.Duration, time.Duration, error) {
