@@ -1,0 +1,20 @@
+[Unit]
+Description=Codex Telegram inline reply bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=codex-via
+Group=codex-via
+WorkingDirectory=/var/lib/codex-via
+Environment=HOME=/var/lib/codex-via
+EnvironmentFile=/etc/codex-via/telegram.env
+ExecStart=/usr/local/bin/codex-via -config /etc/codex-via/config.json
+UMask=0077
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

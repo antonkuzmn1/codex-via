@@ -41,6 +41,7 @@ Telegram's [InlineQuery](https://core.telegram.org/bots/api#inlinequery) carries
 
 ## Stage 3 — Package for the Linux VM
 
+- Provide a build target for Linux amd64 and arm64. Document how to choose the matching binary and Codex CLI on the VM.
 - Deliver an example config with allowed IDs, executable path, working directory, and both deadlines. Read the bot token from an environment variable. Keep the token, prompts, and generated text out of service logs.
 - Provide a README covering inline activation through BotFather, private chat onboarding, local macOS testing, and Linux setup. Include a systemd unit template for a dedicated service account and document how to check the CLI installation and authentication under that account.
 - Use automated checks to verify that polling remains responsive during long generation, a timeout frees the job slot, and the service handles requests after a restart.

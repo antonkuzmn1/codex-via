@@ -178,3 +178,90 @@ func TestTelegramPolling(t *testing.T) {
 	default:
 	}
 }
+
+func TestTelegramPollingAfterRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+
+	const update = `{"ok":true,"result":[{"update_id":1,"inline_query":{"id":"query","query":"hello!!","from":{"id":1}}}]}`
+	start := func(generate func(context.Context, string) (string, error)) (<-chan string, func()) {
+		t.Helper()
+		pollCtx, stop := context.WithCancel(ctx)
+		answers := make(chan string, 1)
+		var sentUpdate bool
+		api := New("test-token", &http.Client{Transport: testTransport(func(req *http.Request) (*http.Response, error) {
+			response := httptest.NewRecorder()
+			switch req.URL.Path {
+			case "/bottest-token/getUpdates":
+				if sentUpdate {
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				}
+				sentUpdate = true
+				fmt.Fprint(response, update)
+			case "/bottest-token/answerInlineQuery":
+				var answer struct {
+					Results []inlineArticle `json:"results"`
+				}
+				if err := json.NewDecoder(req.Body).Decode(&answer); err != nil {
+					t.Error(err)
+				}
+				if len(answer.Results) == 1 {
+					answers <- answer.Results[0].Content.Text
+				}
+				fmt.Fprint(response, `{"ok":true,"result":true}`)
+			default:
+				t.Errorf("unexpected Telegram request: %s", req.URL.Path)
+				response.WriteHeader(http.StatusBadRequest)
+			}
+			return response.Result(), nil
+		})})
+		service := bot.New(bot.Config{
+			AllowedIDs: []int64{1}, InlineDeadline: 2 * time.Second,
+			GenerationTimeout: time.Minute, SingleJob: true,
+		}, api, generate)
+		stopped := make(chan struct{})
+		go func() {
+			api.Poll(pollCtx, service.HandleInline, service.HandleStart)
+			service.Wait()
+			close(stopped)
+		}()
+		stopAndWait := func() {
+			t.Helper()
+			stop()
+			select {
+			case <-stopped:
+			case <-ctx.Done():
+				t.Error("service did not stop")
+			}
+		}
+		t.Cleanup(stopAndWait)
+		return answers, stopAndWait
+	}
+
+	generating := make(chan struct{})
+	_, stop := start(func(ctx context.Context, prompt string) (string, error) {
+		close(generating)
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	select {
+	case <-generating:
+	case <-ctx.Done():
+		t.Fatal("generation did not start before restart")
+	}
+	stop()
+
+	// Telegram can return the same update if the previous poll was interrupted.
+	answers, _ := start(func(_ context.Context, prompt string) (string, error) {
+		return "reply " + prompt, nil
+	})
+	select {
+	case answer := <-answers:
+		if answer != "reply hello" {
+			t.Errorf("reply after restart = %q, want %q", answer, "reply hello")
+		}
+	case <-ctx.Done():
+		t.Fatal("the restarted service did not answer the inline request")
+	}
+}

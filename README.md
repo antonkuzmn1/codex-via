@@ -42,3 +42,64 @@ Install the Codex CLI and run `codex login status` as the account that will run 
 Only one Codex job runs at a time. Repeating the same prompt while it is running joins the job, and a different prompt gets a retry status. When a job falls back to private delivery, the same user can submit it again within five minutes of generation completing to see its cached result inline. Oversized replies stay in the private chat.
 
 To share a completed private reply, press **Send via bot**, pick a chat, and select the inline result. In a chat you already have open, type just `@your_bot` to see your five most recent replies that fit inline. Both options use saved replies for up to five minutes. Oversized replies stay in the private chat.
+
+## Install on a Linux VM
+
+Run `make build-linux` from macOS or Linux with Go 1.22 or later. On the VM, run `uname -m` to choose the binary. Use `bin/codex-via-linux-amd64` for `x86_64` and `bin/codex-via-linux-arm64` for `aarch64`. Copy the matching binary, `config.example.json`, and `deploy/codex-via.service` to the VM.
+
+On the VM, create the dedicated service account and install the files from the directory where you copied them.
+
+```sh
+case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) echo "Unsupported VM architecture"; exit 1 ;;
+esac
+sudo useradd --system --user-group --create-home --home-dir /var/lib/codex-via --shell /usr/sbin/nologin codex-via
+sudo chmod 0700 /var/lib/codex-via
+sudo install -d -o codex-via -g codex-via -m 0700 /var/lib/codex-via/work
+sudo install -m 0755 "codex-via-linux-$arch" /usr/local/bin/codex-via
+sudo install -d -o root -g codex-via -m 0750 /etc/codex-via
+sudo install -o root -g codex-via -m 0640 config.example.json /etc/codex-via/config.json
+sudo install -m 0644 codex-via.service /etc/systemd/system/codex-via.service
+```
+
+Install the Codex CLI for the VM's architecture. The examples below use `/usr/local/bin/codex`. Set `codex_executable` and update the auth commands if you install elsewhere. For standalone binaries, see the [Codex CLI installation instructions](https://github.com/openai/codex#installing-and-running-codex-cli).
+
+On a headless VM, enable device code login in your ChatGPT settings or have your workspace admin enable it. Run the following as the service account with its own home directory. Follow the link printed by the login command and complete the sign-in in your browser. The status command checks for credentials in the service account's environment. See the [Codex headless login guide](https://developers.openai.com/codex/auth#login-on-headless-devices) for other supported authentication methods.
+
+```sh
+sudo -u codex-via -H /usr/local/bin/codex --version
+sudo -u codex-via -H /usr/local/bin/codex login --device-auth
+sudo -u codex-via -H /usr/local/bin/codex login status
+```
+
+Edit `/etc/codex-via/config.json` with `sudoedit`. Set `allowed_user_ids` to the numeric IDs allowed to use the bot, `generator` to `"codex"`, `codex_executable` to `"/usr/local/bin/codex"`, and `codex_work_dir` to `"/var/lib/codex-via/work"`. The example sets a five-second inline deadline and a 120-second generation timeout.
+
+Create a root-only environment file before editing it. In the editor, add a line in the form `TELEGRAM_BOT_TOKEN=value`, replacing `value` with the BotFather token.
+
+```sh
+sudo touch /etc/codex-via/telegram.env
+sudo chmod 0600 /etc/codex-via/telegram.env
+sudoedit /etc/codex-via/telegram.env
+```
+
+Activate inline mode using `/setinline` in BotFather. Stop any local instance using the same bot token before starting the service so the VM is the sole poller. Verify the unit, enable it at boot, and inspect its journal for the long-polling startup message.
+
+```sh
+sudo systemd-analyze verify /etc/systemd/system/codex-via.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now codex-via.service
+sudo systemctl status codex-via.service
+sudo journalctl -u codex-via.service -n 50
+```
+
+Open the bot's private chat, press **Start**, and try an inline prompt ending in `!!`. After changing the config or rotating the token, run `sudo systemctl restart codex-via.service`. A restart discards pending generations and cached replies.
+
+## Stage 3 verification
+
+- `make check` passed on macOS, including race-enabled tests for polling during active generation, releasing the job slot on timeout, and handling an inline query after restarting the poller and bot service.
+- `go test -race -run '^TestTelegramPollingAfterRestart$' -count=25 ./internal/telegram` passed using a fake Telegram transport.
+- `make build-linux` passed for both architectures. `file` identified the outputs as statically linked Linux ELF executables for x86-64 and AArch64.
+
+These checks ran on macOS with a fake Telegram transport. The systemd unit was reviewed against the install instructions. It has yet to be verified or started on a Linux VM.

@@ -3,13 +3,14 @@ CONFIG ?= config.json
 BINARY ?= bin/codex-via
 TOKEN_FILE := .local/telegram-token
 
-.PHONY: help setup run build test vet check
+.PHONY: help setup run build build-linux test vet check
 
 help:
 	@printf '%s\n' \
 		'make setup  Create the local config and prompt for the bot token' \
 		'make run    Run the bot with the saved or exported token' \
 		'make build  Build bin/codex-via' \
+		'make build-linux  Build Linux amd64 and arm64 binaries' \
 		'make test   Run Go tests with the race detector' \
 		'make vet    Run go vet' \
 		'make check  Run tests and go vet'
@@ -52,6 +53,11 @@ run:
 build:
 	@mkdir -p "$(dir $(BINARY))"
 	$(GO) build -o "$(BINARY)" .
+
+build-linux:
+	@mkdir -p "$(dir $(BINARY))"
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -o "$(BINARY)-linux-amd64" .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -o "$(BINARY)-linux-arm64" .
 
 test:
 	$(GO) test -race ./...
