@@ -40,7 +40,10 @@ type update struct {
 
 func (t *telegram) poll(ctx context.Context, b *bot) {
 	var pending sync.WaitGroup
-	defer pending.Wait()
+	defer func() {
+		pending.Wait()
+		b.workers.Wait()
+	}()
 	var offset int64
 	connected := false
 	for ctx.Err() == nil {

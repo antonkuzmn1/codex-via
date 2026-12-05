@@ -56,6 +56,7 @@ func TestTelegramPolling(t *testing.T) {
 					t.Errorf("unexpected offset %v", args["offset"])
 				}
 				fmt.Fprint(w, `{"ok":true,"result":[
+					{"update_id":3,"inline_query":{"id":"replayed","query":"slow!!","from":{"id":1}}},
 					{"update_id":7,"inline_query":{"id":"fast","query":"  fast  !! ","from":{"id":1}}},
 					{"update_id":8,"inline_query":{"id":"expired","query":"expired!!","from":{"id":1}}}
 				]}`)
@@ -85,18 +86,18 @@ func TestTelegramPolling(t *testing.T) {
 	var generated atomic.Int32
 	b := &bot{
 		delivery: api, allowed: map[int64]bool{1: true}, deadline: 500 * time.Millisecond,
-		generate: func(ctx context.Context, prompt string) string {
+		generate: func(ctx context.Context, prompt string) (string, error) {
 			generated.Add(1)
 			if prompt == "slow" {
 				select {
 				case <-releaseSlow:
 				case <-ctx.Done():
-					return ""
+					return "", ctx.Err()
 				}
 			}
-			return "reply " + prompt
+			return "reply " + prompt, nil
 		},
-		needsStart: map[int64]bool{}, oversized: map[resultKey]time.Time{},
+		needsStart: map[int64]bool{},
 	}
 	stopped := make(chan struct{})
 	go func() {
@@ -153,6 +154,14 @@ func TestTelegramPolling(t *testing.T) {
 	if generated.Load() != 3 {
 		t.Errorf("generation calls = %d, want 3", generated.Load())
 	}
+	cancel()
+	<-stopped
+	select {
+	case req := <-requests:
+		t.Errorf("unexpected extra request: %s %v", req.method, req.args)
+	default:
+	}
+
 }
 
 type recordedDelivery struct {
@@ -182,11 +191,11 @@ func TestOversizedPrivateCopyAndStartButton(t *testing.T) {
 	calls := 0
 	b := &bot{
 		delivery: d, allowed: map[int64]bool{1: true}, deadline: time.Second,
-		generate: func(context.Context, string) string {
+		generate: func(context.Context, string) (string, error) {
 			calls++
-			return result
+			return result, nil
 		},
-		needsStart: map[int64]bool{}, oversized: map[resultKey]time.Time{},
+		needsStart: map[int64]bool{},
 	}
 	b.inline(ctx, "1", 1, "long!!", time.Now())
 	b.inline(ctx, "2", 1, "long!!", time.Now())

@@ -1,5 +1,9 @@
 {
   "allowed_user_ids": [123456789],
+  "generator": "stub",
   "inline_deadline": "5s",
-  "stub_delay": "0s"
+  "stub_delay": "0s",
+  "generation_timeout": "120s",
+  "codex_executable": "codex",
+  "codex_work_dir": ""
 }

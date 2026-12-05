@@ -28,14 +28,19 @@ type resultKey struct {
 }
 
 type bot struct {
-	delivery delivery
-	allowed  map[int64]bool
-	deadline time.Duration
-	generate func(context.Context, string) string
+	delivery          delivery
+	allowed           map[int64]bool
+	deadline          time.Duration
+	generationTimeout time.Duration
+	generate          generator
+	singleJob         bool
 
 	mu         sync.Mutex
 	needsStart map[int64]bool
-	oversized  map[resultKey]time.Time
+	jobs       map[resultKey]*job
+	results    map[resultKey]cachedResult
+	generating bool
+	workers    sync.WaitGroup
 }
 
 func (b *bot) start(ctx context.Context, userID int64) {
@@ -58,75 +63,48 @@ func (b *bot) inline(ctx context.Context, id string, userID int64, query string,
 
 	b.mu.Lock()
 	start := b.needsStart[userID]
-	privateCopy := time.Now().Before(b.oversized[key])
 	b.mu.Unlock()
-
 	if start || !strings.HasSuffix(query, "!!") || prompt == "" {
 		b.answer(ctx, id, "", start)
 		return
 	}
-	if privateCopy {
-		b.answer(ctx, id, "See the full reply in your private chat with this bot.", false)
+
+	current, status := b.findJob(ctx, key, prompt)
+	if current == nil {
+		b.answer(ctx, id, status, status == "")
 		return
 	}
+	defer b.leaveJob(key, current)
 
 	expires := received.Add(b.deadline)
 	timer := time.NewTimer(time.Until(expires))
 	defer timer.Stop()
-	done := make(chan string, 1)
-	log.Print("Stub generation started")
-	go func() { done <- b.generate(ctx, prompt) }()
-
-	var result string
 	select {
 	case <-ctx.Done():
 		return
 	case <-timer.C:
 		b.answer(ctx, id, "", false)
-		select {
-		case result = <-done:
-		case <-ctx.Done():
+	case <-current.done:
+		if ctx.Err() != nil {
 			return
 		}
-	case result = <-done:
-		switch {
-		case !time.Now().Before(expires) || result == "":
-			b.answer(ctx, id, "", false)
-		case len(splitMessage(result)) > 1:
-			b.answer(ctx, id, "", false)
-		default:
-			err := b.answer(ctx, id, result, false)
+		if time.Now().Before(expires) && len(splitMessage(current.result)) == 1 {
+			err := b.answer(ctx, id, current.result, false)
 			if err == nil {
 				log.Print("Inline reply accepted by Telegram")
 			}
 			if !errors.Is(err, errInlineExpired) {
 				return
 			}
+		} else {
+			b.answer(ctx, id, "", false)
 		}
 	}
 
-	if result == "" || !b.sendPrivate(ctx, userID, result) {
-		return
-	}
-	log.Print("Reply sent to the user's private chat")
-	if len(splitMessage(result)) > 1 {
-		b.mu.Lock()
-		now := time.Now()
-		if len(b.oversized) >= 1024 {
-			for existing, expiration := range b.oversized {
-				if !now.Before(expiration) {
-					delete(b.oversized, existing)
-				}
-			}
-			if len(b.oversized) >= 1024 {
-				for existing := range b.oversized {
-					delete(b.oversized, existing)
-					break
-				}
-			}
-		}
-		b.oversized[key] = now.Add(5 * time.Minute)
-		b.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-current.done:
+		b.deliverFallback(ctx, key, current, len(splitMessage(current.result)) > 1)
 	}
 }
 
