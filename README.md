@@ -102,4 +102,5 @@ Open the bot's private chat, press **Start**, and try an inline prompt ending in
 - `go test -race -run '^TestTelegramPollingAfterRestart$' -count=25 ./internal/telegram` passed using a fake Telegram transport.
 - `make build-linux` passed for both architectures. `file` identified the outputs as statically linked Linux ELF executables for x86-64 and AArch64.
 
-These checks ran on macOS with a fake Telegram transport. The systemd unit was reviewed against the install instructions. It has yet to be verified or started on a Linux VM.
+- Deployment on Linux amd64 was confirmed using a systemd user unit. Telegram long polling, a fast inline reply, private delivery after the inline deadline, and sending the completed reply through **Send via bot** all worked with real Codex.
+- Linux arm64 was verified by cross-compilation. The system-wide unit template was reviewed against the install instructions.
