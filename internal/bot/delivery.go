@@ -17,16 +17,29 @@ const (
 	messageLimit         = 4096
 )
 
+type InlineResult struct {
+	ID   string
+	Text string
+}
+
 type Delivery interface {
-	Answer(ctx context.Context, id, result string, start bool) error
-	Send(ctx context.Context, userID int64, message string) error
+	Answer(ctx context.Context, id string, results []InlineResult, start bool) error
+	Send(ctx context.Context, userID int64, message, shareQuery string) error
 }
 
 func (b *Service) answer(ctx context.Context, id, result string, start bool) error {
+	var results []InlineResult
+	if result != "" {
+		results = []InlineResult{{ID: "reply", Text: result}}
+	}
+	return b.answerResults(ctx, id, results, start)
+}
+
+func (b *Service) answerResults(ctx context.Context, id string, results []InlineResult, start bool) error {
 	requestCtx, cancel := context.WithTimeout(ctx, inlineRequestTimeout)
 	defer cancel()
 
-	err := b.delivery.Answer(requestCtx, id, result, start)
+	err := b.delivery.Answer(requestCtx, id, results, start)
 	if err != nil && errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
 		err = context.DeadlineExceeded
 	}
@@ -46,24 +59,24 @@ func (b *Service) answerEmptyAsync(ctx context.Context, id string) {
 
 func (b *Service) deliverFallback(ctx context.Context, key resultKey, current *job, oversized bool) {
 	current.fallback.Do(func() {
-		delivered := b.sendPrivate(ctx, key.userID, current.result)
-		if delivered {
+		shareQuery := ""
+		if !current.failed && !oversized {
+			if b.cacheResult(key, current, current.result, true) && current.replyID != "" {
+				shareQuery = sharePrefix + current.replyID
+			}
+		}
+		if b.sendPrivate(ctx, key.userID, current.result, shareQuery) {
 			log.Print("Reply sent to the user's private chat")
+			if oversized && !current.failed {
+				b.cacheResult(key, current, privateCopy, true)
+			}
 		}
-		if current.failed || oversized && !delivered || ctx.Err() != nil {
-			return
-		}
-		text := current.result
-		if oversized {
-			text = privateCopy
-		}
-		b.cacheResult(key, text, current.finishedAt.Add(resultTTL))
 	})
 }
 
-func (b *Service) sendPrivate(ctx context.Context, userID int64, message string) bool {
+func (b *Service) sendPrivate(ctx context.Context, userID int64, message, shareQuery string) bool {
 	for _, part := range splitMessage(message) {
-		if err := b.delivery.Send(ctx, userID, part); err != nil {
+		if err := b.delivery.Send(ctx, userID, part, shareQuery); err != nil {
 			if errors.Is(err, ErrCannotMessage) {
 				b.mu.Lock()
 				b.needsStart[userID] = true

@@ -136,7 +136,21 @@ func TestTelegramPolling(t *testing.T) {
 				if req.args["chat_id"] != float64(1) || req.args["parse_mode"] != nil {
 					t.Errorf("unexpected private delivery: %v", req.args)
 				}
-				messages[req.args["text"].(string)]++
+				message := req.args["text"].(string)
+				if message == "reply slow" || message == "reply expired" {
+					markup, ok := req.args["reply_markup"].(map[string]any)
+					if !ok {
+						t.Fatal("missing share button on private reply")
+					}
+					rows := markup["inline_keyboard"].([]any)
+					button := rows[0].([]any)[0].(map[string]any)
+					chooser := button["switch_inline_query_chosen_chat"].(map[string]any)
+					query := chooser["query"].(string)
+					if !strings.HasPrefix(query, "reply:") || chooser["allow_user_chats"] != true || chooser["allow_group_chats"] != true {
+						t.Fatalf("unexpected chat chooser: %v", chooser)
+					}
+				}
+				messages[message]++
 			default:
 				t.Errorf("unexpected method %s", req.method)
 			}

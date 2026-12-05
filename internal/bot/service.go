@@ -60,7 +60,7 @@ func (b *Service) HandleStart(ctx context.Context, userID int64) {
 	if !b.allowed[userID] {
 		return
 	}
-	if b.sendPrivate(ctx, userID, "Ready. End your inline prompt with !! to generate a reply.") {
+	if b.sendPrivate(ctx, userID, "Ready. End your inline prompt with !! to generate a reply.", "") {
 		log.Print("Private chat onboarding acknowledged")
 	}
 }
@@ -71,6 +71,11 @@ func (b *Service) HandleInline(ctx context.Context, id string, userID int64, que
 		return
 	}
 	query = strings.TrimSpace(query)
+	if shareID, share := strings.CutPrefix(query, sharePrefix); query == "" || share && !strings.HasSuffix(query, "!!") {
+		results, start := b.savedReplies(userID, shareID, share)
+		b.answerResults(ctx, id, results, start)
+		return
+	}
 	prompt, complete := strings.CutSuffix(query, "!!")
 	prompt = strings.TrimSpace(prompt)
 	if !complete {
@@ -114,6 +119,9 @@ func (b *Service) HandleInline(ctx context.Context, id string, userID int64, que
 			cancel()
 			if err == nil {
 				log.Print("Inline reply accepted by Telegram")
+				if !current.failed {
+					b.cacheResult(key, current, current.result, false)
+				}
 			}
 			if !errors.Is(err, ErrInlineExpired) && !errors.Is(err, context.DeadlineExceeded) {
 				return

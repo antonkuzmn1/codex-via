@@ -8,6 +8,13 @@ import (
 	"time"
 )
 
+func firstResult(results []InlineResult) string {
+	if len(results) == 0 {
+		return ""
+	}
+	return results[0].Text
+}
+
 type recordedDelivery struct {
 	messages []string
 	result   string
@@ -15,12 +22,12 @@ type recordedDelivery struct {
 	err      error
 }
 
-func (d *recordedDelivery) Answer(_ context.Context, _, result string, start bool) error {
-	d.result, d.start = result, start
+func (d *recordedDelivery) Answer(_ context.Context, _ string, results []InlineResult, start bool) error {
+	d.result, d.start = firstResult(results), start
 	return nil
 }
 
-func (d *recordedDelivery) Send(_ context.Context, _ int64, message string) error {
+func (d *recordedDelivery) Send(_ context.Context, _ int64, message, _ string) error {
 	if d.err != nil {
 		return d.err
 	}
@@ -65,14 +72,14 @@ type stalledInlineDelivery struct {
 	privateReply  chan string
 }
 
-func (d *stalledInlineDelivery) Answer(ctx context.Context, _, result string, start bool) error {
+func (d *stalledInlineDelivery) Answer(ctx context.Context, _ string, results []InlineResult, start bool) error {
 	deadline, _ := ctx.Deadline()
 	d.inlineStarted <- deadline
 	<-d.releaseInline
 	return ctx.Err()
 }
 
-func (d *stalledInlineDelivery) Send(_ context.Context, _ int64, message string) error {
+func (d *stalledInlineDelivery) Send(_ context.Context, _ int64, message, _ string) error {
 	d.privateReply <- message
 	return nil
 }
@@ -134,8 +141,8 @@ type timedOutInlineDelivery struct {
 	result string
 }
 
-func (d *timedOutInlineDelivery) Answer(ctx context.Context, _, result string, _ bool) error {
-	d.result = result
+func (d *timedOutInlineDelivery) Answer(ctx context.Context, _ string, results []InlineResult, _ bool) error {
+	d.result = firstResult(results)
 	<-ctx.Done()
 	return errors.New("Telegram request failed")
 }

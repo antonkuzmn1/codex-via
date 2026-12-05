@@ -2,6 +2,8 @@ package bot
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log"
 	"strings"
@@ -19,6 +21,7 @@ const (
 type job struct {
 	done       chan struct{}
 	result     string
+	replyID    string
 	failed     bool
 	finishedAt time.Time
 	clients    int
@@ -26,8 +29,10 @@ type job struct {
 }
 
 type cachedResult struct {
-	text    string
-	expires time.Time
+	text     string
+	id       string
+	expires  time.Time
+	fallback bool
 }
 
 type lookupStatus uint8
@@ -58,10 +63,11 @@ func (b *Service) findJob(ctx context.Context, key resultKey, prompt string) job
 		return jobLookup{status: invalidPrompt}
 	}
 	if cached, ok := b.results[key]; ok {
-		if time.Now().Before(cached.expires) {
+		if !time.Now().Before(cached.expires) {
+			delete(b.results, key)
+		} else if cached.fallback {
 			return jobLookup{status: cachedReply, reply: cached.text}
 		}
-		delete(b.results, key)
 	}
 	if existing := b.jobs[key]; existing != nil {
 		existing.clients++
@@ -97,6 +103,10 @@ func (b *Service) runJob(ctx context.Context, current *job, prompt string) {
 		err = ErrGenerationEmpty
 	}
 	if err == nil {
+		var id [12]byte
+		if _, randomErr := rand.Read(id[:]); randomErr == nil {
+			current.replyID = hex.EncodeToString(id[:])
+		}
 		log.Printf("Generation completed in %s", time.Since(started).Round(time.Millisecond))
 	} else if !errors.Is(err, context.Canceled) {
 		log.Printf("Generation failed after %s. %s", time.Since(started).Round(time.Millisecond), generationErrorText(err))
@@ -120,25 +130,4 @@ func (b *Service) leaveJob(key resultKey, current *job) {
 	if current.clients == 0 {
 		delete(b.jobs, key)
 	}
-}
-
-func (b *Service) cacheResult(key resultKey, text string, expires time.Time) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	now := time.Now()
-	if !now.Before(expires) {
-		return
-	}
-	oldestKey, oldestTime := key, now.Add(resultTTL)
-	for existing, entry := range b.results {
-		if !now.Before(entry.expires) {
-			delete(b.results, existing)
-		} else if entry.expires.Before(oldestTime) {
-			oldestKey, oldestTime = existing, entry.expires
-		}
-	}
-	if len(b.results) >= maxCachedResults {
-		delete(b.results, oldestKey)
-	}
-	b.results[key] = cachedResult{text, expires}
 }

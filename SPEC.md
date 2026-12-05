@@ -10,14 +10,15 @@ Build a lightweight Go service that uses an existing Codex CLI installation to g
 2. In a private conversation or group, the user types `@botname Draft a reply!!`. The service trims surrounding whitespace, strips the trailing `!!`, and starts generation only if the remaining prompt is nonempty.
 3. If the result is ready within the inline window, Telegram displays one selectable result. Selecting it posts the text under the user's name with the `via @botname` attribution.
 4. If the inline window closes first, the bot returns an empty result list and sends the generated text to the user's private chat when ready. An explicit Telegram rejection because the inline query has expired also triggers private delivery.
-5. The user can repeat the same prompt within five minutes after a slow result completes and select the cached answer inline without running Codex again.
+5. The private copy of a reply that fits inline includes a **Send via bot** button. It opens a chat picker and fills in an inline query that retrieves that ready reply. Typing just `@botname` shows up to five recent replies for that user, newest first. Shared queries and recent results expire after five minutes and do not start generation.
+6. The user can repeat the same prompt within five minutes after a slow result completes and select the cached answer inline without running Codex again.
 
 Telegram's [InlineQuery](https://core.telegram.org/bots/api#inlinequery) carries the typed query. Include any quoted message in the prompt manually.
 
 ## Stage 1 — Prove the Telegram flow with a stub
 
 - Use [long polling](https://core.telegram.org/bots/api#getupdates) with a positive timeout. Keep polling independently of request processing. Subscribe to inline queries and messages for private `/start`.
-- Load allowed numeric Telegram user IDs from a local config. Check the sender before handling `/start`, reading results, or scheduling work. Return empty results for unlisted senders, incomplete prompts, and empty prompts. Ignore unrelated messages.
+- Load allowed numeric Telegram user IDs from a local config. Check the sender before handling `/start`, reading results, or scheduling work. Return empty results for unlisted senders and invalid generation prompts. Ignore unrelated messages.
 - Set `is_personal=true` and `cache_time=0` on inline answers. Use plain text for generated results and private messages.
 - Implement a configurable inline deadline of five seconds initially, measured from receipt of the query. This is a service setting to validate with a test bot. The generation job must survive expiry of its inline deadline.
 - Handle private delivery failures without logging prompt or answer text. If Telegram reports that the bot cannot message the user, give the allowed user a **Start** link on a subsequent inline call. Split oversized results for private delivery using Telegram's message limits and preserve their complete text. If an oversized result is requested again, direct the user to the private copy.

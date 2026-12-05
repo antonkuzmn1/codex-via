@@ -25,21 +25,27 @@ func New(token string, client *http.Client) *Client {
 }
 
 type inlineArticle struct {
-	Type    string        `json:"type"`
-	ID      string        `json:"id"`
-	Title   string        `json:"title"`
-	Content inlineContent `json:"input_message_content"`
+	Type        string        `json:"type"`
+	ID          string        `json:"id"`
+	Title       string        `json:"title"`
+	Description string        `json:"description,omitempty"`
+	Content     inlineContent `json:"input_message_content"`
 }
 
 type inlineContent struct {
 	Text string `json:"message_text"`
 }
 
-func (t *Client) Answer(ctx context.Context, id, result string, start bool) error {
-	results := []inlineArticle{}
-	if result != "" {
+func (t *Client) Answer(ctx context.Context, id string, replies []bot.InlineResult, start bool) error {
+	results := make([]inlineArticle, 0, len(replies))
+	for _, reply := range replies {
+		preview := []rune(strings.Join(strings.Fields(reply.Text), " "))
+		if len(preview) > 100 {
+			preview = append(preview[:99], '…')
+		}
 		results = append(results, inlineArticle{
-			Type: "article", ID: "reply", Title: "Use this reply", Content: inlineContent{Text: result},
+			Type: "article", ID: reply.ID, Title: "Use this reply", Description: string(preview),
+			Content: inlineContent{Text: reply.Text},
 		})
 	}
 	args := map[string]any{
@@ -51,8 +57,19 @@ func (t *Client) Answer(ctx context.Context, id, result string, start bool) erro
 	return t.call(ctx, "answerInlineQuery", args, nil)
 }
 
-func (t *Client) Send(ctx context.Context, userID int64, message string) error {
-	return t.call(ctx, "sendMessage", map[string]any{"chat_id": userID, "text": message}, nil)
+func (t *Client) Send(ctx context.Context, userID int64, message, shareQuery string) error {
+	args := map[string]any{"chat_id": userID, "text": message}
+	if shareQuery != "" {
+		args["reply_markup"] = map[string]any{
+			"inline_keyboard": [][]map[string]any{{{
+				"text": "Send via bot",
+				"switch_inline_query_chosen_chat": map[string]any{
+					"query": shareQuery, "allow_user_chats": true, "allow_group_chats": true,
+				},
+			}}},
+		}
+	}
+	return t.call(ctx, "sendMessage", args, nil)
 }
 
 func (t *Client) call(ctx context.Context, method string, args map[string]any, result any) error {

@@ -16,15 +16,15 @@ type testEvents struct {
 	sent    map[int64][]string
 }
 
-func (d *testEvents) Answer(_ context.Context, id, result string, start bool) error {
+func (d *testEvents) Answer(_ context.Context, id string, results []InlineResult, start bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.answers[id] = result
+	d.answers[id] = firstResult(results)
 	d.buttons[id] = start
 	return nil
 }
 
-func (d *testEvents) Send(_ context.Context, userID int64, message string) error {
+func (d *testEvents) Send(_ context.Context, userID int64, message, _ string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.sent[userID] = append(d.sent[userID], message)
