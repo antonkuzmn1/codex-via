@@ -4,6 +4,14 @@ A lightweight Go service designed to generate Telegram inline replies using the 
 
 > The entire app is written by AI agents. There's no point digging through the slop code, and editing it by hand is strictly for sadomasochists.
 
+## Telegram demo
+
+Type a prompt after the bot's username and select **Use this reply** to send the generated message.
+
+| Select the inline result | See the sent reply |
+| --- | --- |
+| ![Telegram showing the Use this reply option above the compose box](docs/images/telegram-inline-result.jpg) | ![Sent Telegram message displaying via @kurwa_gpt_bot](docs/images/telegram-sent-reply.png) |
+
 ## Test the Telegram stub
 
 You need Go 1.22 or later, Make, Bash, and a Telegram test bot. Create the bot with BotFather using `/newbot`, then enable inline mode using `/setinline`.
