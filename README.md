@@ -6,23 +6,21 @@ A lightweight Go service designed to generate Telegram inline replies using the 
 
 ## Test the Telegram stub
 
-You need Go 1.22 or later, Make, and a Telegram test bot. Create the bot with BotFather using `/newbot`, then enable inline mode using `/setinline`.
+You need Go 1.22 or later, Make, Bash, and a Telegram test bot. Create the bot with BotFather using `/newbot`, then enable inline mode using `/setinline`.
 
 ```sh
 make setup
 ```
 
+Paste the token from BotFather when prompted. Setup hides your input and saves the token in `.local/telegram-token` with owner-only permissions. Git ignores this file. To replace the saved token, delete that file and run `make setup` again.
+
 Open `config.json` and replace the sample ID in `allowed_user_ids` with your numeric Telegram user ID. Keep `stub_delay` at `0s` for the first run.
 
-In Bash or Zsh, run the following and paste the token from BotFather when prompted. The input is hidden, and the token is available to commands started from this terminal.
-
 ```sh
-printf 'Telegram bot token: '
-IFS= read -rs TELEGRAM_BOT_TOKEN
-printf '\n'
-export TELEGRAM_BOT_TOKEN
 make run
 ```
+
+Make passes the saved token to the bot as `TELEGRAM_BOT_TOKEN`. An exported `TELEGRAM_BOT_TOKEN` takes precedence.
 
 Open the bot's private chat and press **Start**. In a private chat with another person and in a group, type `@your_bot Draft a reply!!` and select **Use this reply**. Check that the posted text reads `Stub reply: Draft a reply` and Telegram displays `via @your_bot`.
 
