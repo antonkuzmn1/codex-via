@@ -31,6 +31,13 @@ Telegram's [InlineQuery](https://core.telegram.org/bots/api#inlinequery) carries
 - Keep completed results that used private fallback in a bounded in-memory cache for five minutes, keyed by user ID and normalized prompt. A cache hit returns the result without sending another private message. In-flight work and cached results are lost on service restart.
 - Cover timeout handling, duplicate updates, coalescing, concurrent distinct prompts, and user isolation with repeatable tests.
 
+## Priority fixes before Stage 3
+
+1. Give Telegram inline answers a short request timeout separate from the long-poll timeout. After the inline deadline, attempt the empty inline answer independently so a stalled request cannot delay delivery of a ready reply to the user's private chat. Add an automated test with a stalled inline request.
+2. Decouple Telegram polling from the generation lifecycle. The poller dispatches updates through handlers and waits for its own handler calls. The bot service owns and waits for its generation workers. The entry point coordinates shutdown.
+3. Give job lookup explicit outcomes for new or shared work, a cache hit, a busy slot, and private-chat onboarding. Check onboarding state once per inline request and choose user-facing text in the bot service.
+4. Once these boundaries are in place, keep startup and shutdown in root `main.go` and move configuration loading and validation to root `config.go`. Put orchestration, jobs, cache, and delivery policy in `internal/bot`, Telegram API and polling in `internal/telegram`, and subprocess execution in `internal/codex`. Keep tests with the components they exercise. Preserve `go run .` and `make run`, then run race-enabled tests and a Linux build.
+
 ## Stage 3 — Package for the Linux VM
 
 - Deliver an example config with allowed IDs, executable path, working directory, and both deadlines. Read the bot token from an environment variable. Keep the token, prompts, and generated text out of service logs.
